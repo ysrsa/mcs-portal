@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MCS Portal - Shrijee</title>
+<meta name="theme-color" content="#0f172a">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+html,body{margin:0;padding:0;height:100%;background:#0f172a;overflow:hidden;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+iframe{position:fixed;inset:0;width:100%;height:100%;border:0}
+#lock{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#0f172a;color:#fff;padding:24px;text-align:center;z-index:9}
+#lock img{width:84px;height:84px;border-radius:20px}
+#lock h1{font-size:18px;margin:0}
+#lock p{font-size:13px;color:#cbd5e1;margin:0;max-width:320px;line-height:1.45}
+#lock button{width:100%;max-width:300px;padding:14px;border:0;border-radius:14px;font-size:15px;font-weight:700;cursor:pointer}
+.b1{background:#2563eb;color:#fff}.b2{background:#fff;color:#0f172a}.b3{background:transparent;color:#cbd5e1;border:1px solid #475569 !important}
+#msg{min-height:18px;color:#fca5a5 !important}
+</style>
+</head>
+<body>
+<div id="lock"></div>
+<script>
+/* R39-1 (25/12/2026): fingerprint / face lock for the installed MCS app.
+   The lock lives here, in the installed app page, because the phone's fingerprint check cannot run inside the Google app frame.
+   The MCS app (Version 57 and later) asks this page through postMessage; only Google's app frames are answered. */
+const EXEC = 'https://script.google.com/macros/s/AKfycbyQ2AldjIpW7ExGONtg4q3cP_iMFlE_rRK_AsHSnmNtNKh6eXA28DekPzGLyAnYbd6Jsw/exec';
+const KEY = 'mcs_bio_lock_v1';
+const lockBox = document.getElementById('lock');
+let frame = null, unlocked = false;
+const saved = () => { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } };
+const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const rnd = n => crypto.getRandomValues(new Uint8Array(n));
+async function canBio() {
+  try { return !!(window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); } catch (e) { return false; }
+}
+async function turnOn() {
+  const cred = await navigator.credentials.create({ publicKey: {
+    challenge: rnd(32), rp: { name: 'SHRIJEE MCS Portal' },
+    user: { id: rnd(16), name: 'mcs-phone-lock', displayName: 'MCS phone lock' },
+    pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+    authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' },
+    timeout: 60000, attestation: 'none' } });
+  localStorage.setItem(KEY, JSON.stringify({ id: b64(cred.rawId), on: Date.now() }));
+}
+async function check() {
+  const s = saved(); if (!s) return true;
+  await navigator.credentials.get({ publicKey: { challenge: rnd(32), allowCredentials: [{ type: 'public-key', id: unb64(s.id), transports: ['internal'] }], userVerification: 'required', timeout: 60000 } });
+  return true;
+}
+function screen(html) { lockBox.innerHTML = '<img src="icon-192.png" alt="">' + html + '<p id="msg"></p>'; lockBox.style.display = 'flex'; }
+function say(t) { const m = document.getElementById('msg'); if (m) m.textContent = t || ''; }
+function openApp() {
+  lockBox.style.display = 'none'; unlocked = true;
+  if (frame) return;
+  const q = new URLSearchParams(location.search).get('mcs');   /* a QR code link (?mcs=ID) opens that MCS */
+  frame = document.createElement('iframe');
+  frame.src = EXEC + (q ? '?mcs=' + encodeURIComponent(q) : '');
+  frame.allow = 'camera; clipboard-write'; frame.title = 'SHRIJEE MCS Portal';
+  document.body.appendChild(frame);
+}
+function lockScreen() {
+  screen('<h1>SHRIJEE MCS Portal</h1><p>This phone is locked. Use your fingerprint or face to open the app.</p><button class="b1" id="u">🔓 Unlock with fingerprint / face</button>');
+  document.getElementById('u').onclick = async () => { say(''); try { await check(); openApp(); } catch (e) { say('Not unlocked. Please try again.'); } };
+  setTimeout(() => document.getElementById('u') && document.getElementById('u').click(), 300);
+}
+async function settings() {
+  const on = !!saved(), ok = await canBio();
+  if (!ok) { screen('<h1>Fingerprint lock</h1><p>This phone or browser has no fingerprint / face check that the app can use.</p><button class="b2" id="x">Back to app</button>'); document.getElementById('x').onclick = openApp; return; }
+  screen('<h1>Fingerprint lock: ' + (on ? 'On' : 'Off') + '</h1><p>' + (on ? 'The app asks for your fingerprint or face each time it opens on this phone.' : 'Turn it on and the app asks for your fingerprint or face each time it opens on this phone. Your login stays as it is.') + '</p>' +
+    (on ? '<button class="b2" id="off">Turn off lock on this phone</button>' : '<button class="b1" id="on">🔒 Turn on fingerprint / face lock</button>') + '<button class="b3" id="x">Back to app</button>');
+  document.getElementById('x').onclick = openApp;
+  const bOn = document.getElementById('on'), bOff = document.getElementById('off');
+  if (bOn) bOn.onclick = async () => { say(''); try { await turnOn(); await check(); tell(); settings(); } catch (e) { say('Lock not turned on. Please try again.'); } };
+  if (bOff) bOff.onclick = async () => { say(''); try { await check(); localStorage.removeItem(KEY); tell(); settings(); } catch (e) { say('Fingerprint / face not confirmed, so the lock stays on.'); } };
+}
+let appWin = null, appOrigin = '';
+async function tell() { if (appWin) { const bio = (await canBio()) ? (saved() ? 'on' : 'off') : 'na'; appWin.postMessage({ mcsWrap: 1, bio }, appOrigin); } }
+window.addEventListener('message', e => {
+  if (!/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.googleusercontent\.com$/.test(e.origin) || !e.data || !e.data.mcs || !unlocked) return;
+  appWin = e.source; appOrigin = e.origin;
+  if (e.data.mcs === 'hello') tell();
+  if (e.data.mcs === 'bio-open') settings();
+});
+(async () => { if (saved() && await canBio()) lockScreen(); else openApp(); })();
+/* locked again when the app comes back after 5 minutes away */
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', async () => { if (document.hidden) { hiddenAt = Date.now(); return; } if (hiddenAt && Date.now() - hiddenAt > 300000 && saved() && await canBio()) { unlocked = false; lockScreen(); } });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
