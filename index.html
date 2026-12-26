@@ -60,7 +60,7 @@ function openApp() {
   const q = new URLSearchParams(location.search).get('mcs');   /* a QR code link (?mcs=ID) opens that MCS */
   frame = document.createElement('iframe');
   frame.src = EXEC + (q ? '?mcs=' + encodeURIComponent(q) : '');
-  frame.allow = 'camera; clipboard-write'; frame.title = 'SHRIJEE MCS Portal';
+  frame.allow = 'camera; microphone; clipboard-write'; frame.title = 'SHRIJEE MCS Portal';
   document.body.appendChild(frame);
 }
 function lockScreen() {
