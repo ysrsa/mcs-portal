@@ -78,18 +78,56 @@ async function settings() {
   if (bOn) bOn.onclick = async () => { say(''); try { await turnOn(); await check(); tell(); settings(); } catch (e) { say('Lock not turned on. Please try again.'); } };
   if (bOff) bOff.onclick = async () => { say(''); try { await check(); localStorage.removeItem(KEY); tell(); settings(); } catch (e) { say('Fingerprint / face not confirmed, so the lock stays on.'); } };
 }
+/* R46 (27/12/2026): Capture Photo in the installed app. Google's app frame cannot start the camera, and the phone camera app
+   can close this page, so this page opens the camera itself and sends the photo to the MCS app frame that asked. */
+let camS = null;
+function camClose() { const c = camS; camS = null; try { if (c && c.stream) c.stream.getTracks().forEach(t => t.stop()); } catch (e) {} const o = document.getElementById('camBox'); if (o) o.remove(); }
+function camReply(c, m) { try { c.win.postMessage(Object.assign({ mcsWrap: 1, id: c.id }, m), c.origin); } catch (e) {} }
+async function camOpen(win, origin, id) {
+  camClose();
+  const c = camS = { win, origin, id, stream: null };
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { camS = null; camReply(c, { cam: 'fail', why: 'This phone browser has no camera access for the app.' }); return; }
+  const o = document.createElement('div'); o.id = 'camBox';
+  o.style.cssText = 'position:fixed;inset:0;z-index:20;background:#000;display:flex;flex-direction:column';
+  o.innerHTML = '<video id="camV" playsinline autoplay muted style="flex:1 1 auto;width:100%;min-height:0;object-fit:contain;background:#000"></video>'
+    + '<p id="camM" style="color:#e2e8f0;font:12px system-ui;text-align:center;padding:4px 8px;margin:0">Starting camera...</p>'
+    + '<div style="display:flex;gap:8px;padding:10px 10px calc(10px + env(safe-area-inset-bottom));align-items:center">'
+    + '<button type="button" id="camX" style="flex:1;padding:12px 6px;border:0;border-radius:12px;background:#334155;color:#fff;font:800 13px system-ui">✕ Cancel</button>'
+    + '<button type="button" id="camShot" disabled style="flex:1.4;padding:16px 6px;border:0;border-radius:9999px;background:#fff;color:#0f172a;font:900 15px system-ui;opacity:.5">📸 Capture</button>'
+    + '<button type="button" id="camP" style="flex:1;padding:12px 6px;border:0;border-radius:12px;background:#334155;color:#fff;font:800 11px system-ui">Phone camera</button></div>';
+  document.body.appendChild(o);
+  document.getElementById('camX').onclick = () => { camClose(); camReply(c, { cam: 'cancel' }); };
+  document.getElementById('camP').onclick = () => { camClose(); camReply(c, { cam: 'phone' }); };
+  document.getElementById('camShot').onclick = () => {
+    const v = document.getElementById('camV'); if (camS !== c || !v || !v.videoWidth) return;
+    const k = Math.min(1, 1920 / Math.max(v.videoWidth, v.videoHeight)), cv = document.createElement('canvas');
+    cv.width = Math.round(v.videoWidth * k); cv.height = Math.round(v.videoHeight * k);
+    cv.getContext('2d').drawImage(v, 0, 0, cv.width, cv.height);
+    const data = cv.toDataURL('image/jpeg', 0.88);
+    camClose(); camReply(c, { cam: 'photo', data });
+  };
+  let st;
+  try { st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }); }
+  catch (e) { if (camS !== c) return; camClose(); camReply(c, { cam: 'fail', why: (e && e.name) === 'NotAllowedError' ? 'Camera is not allowed for the installed app (phone Settings > Apps > Chrome / site settings).' : 'Camera did not start.' }); return; }
+  if (camS !== c) { try { st.getTracks().forEach(t => t.stop()); } catch (e) {} return; }
+  c.stream = st;
+  const v = document.getElementById('camV'); v.srcObject = st; try { await v.play(); } catch (e) {}
+  const ready = () => { const b = document.getElementById('camShot'); if (b && v.videoWidth) { b.disabled = false; b.style.opacity = '1'; document.getElementById('camM').textContent = 'Point at the job and press 📸 Capture'; return true; } return false; };
+  if (!ready()) { v.addEventListener('loadedmetadata', ready, { once: true }); setTimeout(() => { if (camS === c && !ready()) { camClose(); camReply(c, { cam: 'fail', why: 'Camera picture did not come.' }); } }, 6000); }
+}
 let appWin = null, appOrigin = '';
-async function tell() { if (appWin) { const bio = (await canBio()) ? (saved() ? 'on' : 'off') : 'na'; appWin.postMessage({ mcsWrap: 1, bio }, appOrigin); } }
+async function tell() { if (appWin) { const bio = (await canBio()) ? (saved() ? 'on' : 'off') : 'na'; appWin.postMessage({ mcsWrap: 1, bio, cam: 1 }, appOrigin); } }
 window.addEventListener('message', e => {
   if (!/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.googleusercontent\.com$/.test(e.origin) || !e.data || !e.data.mcs || !unlocked) return;
   appWin = e.source; appOrigin = e.origin;
   if (e.data.mcs === 'hello') tell();
   if (e.data.mcs === 'bio-open') settings();
+  if (e.data.mcs === 'cam-open') camOpen(e.source, e.origin, String(e.data.id || ''));
 });
 (async () => { if (saved() && await canBio()) lockScreen(); else openApp(); })();
 /* locked again when the app comes back after 5 minutes away */
 let hiddenAt = 0;
-document.addEventListener('visibilitychange', async () => { if (document.hidden) { hiddenAt = Date.now(); return; } if (hiddenAt && Date.now() - hiddenAt > 300000 && saved() && await canBio()) { unlocked = false; lockScreen(); } });
+document.addEventListener('visibilitychange', async () => { if (document.hidden) { hiddenAt = Date.now(); if (camS) { const c = camS; camClose(); camReply(c, { cam: 'cancel' }); } return; } if (hiddenAt && Date.now() - hiddenAt > 300000 && saved() && await canBio()) { unlocked = false; lockScreen(); } });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 </script>
 </body>
