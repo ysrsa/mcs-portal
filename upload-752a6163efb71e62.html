@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MCS Portal - Shrijee</title>
+<meta name="theme-color" content="#0f172a">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+html,body{margin:0;padding:0;height:100%;background:#0f172a;overflow:hidden;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+iframe{position:fixed;inset:0;width:100%;height:100%;border:0}
+#lock{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#0f172a;color:#fff;padding:24px;text-align:center;z-index:9}
+#lock img{width:84px;height:84px;border-radius:20px}
+#lock h1{font-size:18px;margin:0}
+#lock p{font-size:13px;color:#cbd5e1;margin:0;max-width:320px;line-height:1.45}
+#lock button{width:100%;max-width:300px;padding:14px;border:0;border-radius:14px;font-size:15px;font-weight:700;cursor:pointer}
+.b1{background:#2563eb;color:#fff}.b2{background:#fff;color:#0f172a}.b3{background:transparent;color:#cbd5e1;border:1px solid #475569 !important}
+#msg{min-height:18px;color:#fca5a5 !important}
+</style>
+</head>
+<body>
+<div id="lock"></div>
+<script>
+/* R39-1 (25/12/2026): fingerprint / face lock for the installed MCS app.
+   The lock lives here, in the installed app page, because the phone's fingerprint check cannot run inside the Google app frame.
+   The MCS app (Version 57 and later) asks this page through postMessage; only Google's app frames are answered. */
+const EXEC = 'https://script.google.com/macros/s/AKfycbyQ2AldjIpW7ExGONtg4q3cP_iMFlE_rRK_AsHSnmNtNKh6eXA28DekPzGLyAnYbd6Jsw/exec';
+const KEY = 'mcs_bio_lock_v1';
+const lockBox = document.getElementById('lock');
+let frame = null, unlocked = false;
+const saved = () => { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } };
+const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const rnd = n => crypto.getRandomValues(new Uint8Array(n));
+async function canBio() {
+  try { return !!(window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); } catch (e) { return false; }
+}
+async function turnOn() {
+  const cred = await navigator.credentials.create({ publicKey: {
+    challenge: rnd(32), rp: { name: 'SHRIJEE MCS Portal' },
+    user: { id: rnd(16), name: 'mcs-phone-lock', displayName: 'MCS phone lock' },
+    pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+    authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' },
+    timeout: 60000, attestation: 'none' } });
+  localStorage.setItem(KEY, JSON.stringify({ id: b64(cred.rawId), on: Date.now() }));
+}
+async function check() {
+  const s = saved(); if (!s) return true;
+  await navigator.credentials.get({ publicKey: { challenge: rnd(32), allowCredentials: [{ type: 'public-key', id: unb64(s.id), transports: ['internal'] }], userVerification: 'required', timeout: 60000 } });
+  return true;
+}
+function screen(html) { lockBox.innerHTML = '<img src="icon-192.png" alt="">' + html + '<p id="msg"></p>'; lockBox.style.display = 'flex'; }
+function say(t) { const m = document.getElementById('msg'); if (m) m.textContent = t || ''; }
+function openApp() {
+  lockBox.style.display = 'none'; unlocked = true;
+  if (frame) return;
+  const q = new URLSearchParams(location.search).get('mcs');   /* a QR code link (?mcs=ID) opens that MCS */
+  frame = document.createElement('iframe');
+  frame.src = EXEC + (q ? '?mcs=' + encodeURIComponent(q) : '');
+  frame.allow = 'camera; microphone; clipboard-write'; frame.title = 'SHRIJEE MCS Portal';
+  document.body.appendChild(frame);
+}
+function lockScreen() {
+  screen('<h1>SHRIJEE MCS Portal</h1><p>This phone is locked. Use your fingerprint or face to open the app.</p><button class="b1" id="u">🔓 Unlock with fingerprint / face</button>');
+  document.getElementById('u').onclick = async () => { say(''); try { await check(); openApp(); } catch (e) { say('Not unlocked. Please try again.'); } };
+  setTimeout(() => document.getElementById('u') && document.getElementById('u').click(), 300);
+}
+async function settings() {
+  const on = !!saved(), ok = await canBio();
+  if (!ok) { screen('<h1>Fingerprint lock</h1><p>This phone or browser has no fingerprint / face check that the app can use.</p><button class="b2" id="x">Back to app</button>'); document.getElementById('x').onclick = openApp; return; }
+  screen('<h1>Fingerprint lock: ' + (on ? 'On' : 'Off') + '</h1><p>' + (on ? 'The app asks for your fingerprint or face each time it opens on this phone.' : 'Turn it on and the app asks for your fingerprint or face each time it opens on this phone. Your login stays as it is.') + '</p>' +
+    (on ? '<button class="b2" id="off">Turn off lock on this phone</button>' : '<button class="b1" id="on">🔒 Turn on fingerprint / face lock</button>') + '<button class="b3" id="x">Back to app</button>');
+  document.getElementById('x').onclick = openApp;
+  const bOn = document.getElementById('on'), bOff = document.getElementById('off');
+  if (bOn) bOn.onclick = async () => { say(''); try { await turnOn(); await check(); tell(); settings(); } catch (e) { say('Lock not turned on. Please try again.'); } };
+  if (bOff) bOff.onclick = async () => { say(''); try { await check(); localStorage.removeItem(KEY); tell(); settings(); } catch (e) { say('Fingerprint / face not confirmed, so the lock stays on.'); } };
+}
+/* R46 (27/12/2026): Capture Photo in the installed app. Google's app frame cannot start the camera, and the phone camera app
+   can close this page, so this page opens the camera itself and sends the photo to the MCS app frame that asked. */
+let camS = null;
+function camClose() { const c = camS; camS = null; try { if (c && c.stream) c.stream.getTracks().forEach(t => t.stop()); } catch (e) {} const o = document.getElementById('camBox'); if (o) o.remove(); }
+function camReply(c, m) { try { c.win.postMessage(Object.assign({ mcsWrap: 1, id: c.id }, m), c.origin); } catch (e) {} }
+async function camOpen(win, origin, id) {
+  camClose();
+  const c = camS = { win, origin, id, stream: null };
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { camS = null; camReply(c, { cam: 'fail', why: 'This phone browser has no camera access for the app.' }); return; }
+  const o = document.createElement('div'); o.id = 'camBox';
+  o.style.cssText = 'position:fixed;inset:0;z-index:20;background:#000;display:flex;flex-direction:column';
+  o.innerHTML = '<video id="camV" playsinline autoplay muted style="flex:1 1 auto;width:100%;min-height:0;object-fit:contain;background:#000"></video>'
+    + '<p id="camM" style="color:#e2e8f0;font:12px system-ui;text-align:center;padding:4px 8px;margin:0">Starting camera...</p>'
+    + '<div style="display:flex;gap:8px;padding:10px 10px calc(10px + env(safe-area-inset-bottom));align-items:center">'
+    + '<button type="button" id="camX" style="flex:1;padding:12px 6px;border:0;border-radius:12px;background:#334155;color:#fff;font:800 13px system-ui">✕ Cancel</button>'
+    + '<button type="button" id="camShot" disabled style="flex:1.4;padding:16px 6px;border:0;border-radius:9999px;background:#fff;color:#0f172a;font:900 15px system-ui;opacity:.5">📸 Capture</button>'
+    + '<button type="button" id="camP" style="flex:1;padding:12px 6px;border:0;border-radius:12px;background:#334155;color:#fff;font:800 11px system-ui">Phone camera</button></div>';
+  document.body.appendChild(o);
+  document.getElementById('camX').onclick = () => { camClose(); camReply(c, { cam: 'cancel' }); };
+  document.getElementById('camP').onclick = () => { camClose(); camReply(c, { cam: 'phone' }); };
+  document.getElementById('camShot').onclick = () => {
+    const v = document.getElementById('camV'); if (camS !== c || !v || !v.videoWidth) return;
+    const k = Math.min(1, 1920 / Math.max(v.videoWidth, v.videoHeight)), cv = document.createElement('canvas');
+    cv.width = Math.round(v.videoWidth * k); cv.height = Math.round(v.videoHeight * k);
+    cv.getContext('2d').drawImage(v, 0, 0, cv.width, cv.height);
+    const data = cv.toDataURL('image/jpeg', 0.88);
+    camClose(); camReply(c, { cam: 'photo', data });
+  };
+  let st;
+  try { st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }); }
+  catch (e) { if (camS !== c) return; camClose(); camReply(c, { cam: 'fail', why: (e && e.name) === 'NotAllowedError' ? 'Camera is not allowed for the installed app (phone Settings > Apps > Chrome / site settings).' : 'Camera did not start.' }); return; }
+  if (camS !== c) { try { st.getTracks().forEach(t => t.stop()); } catch (e) {} return; }
+  c.stream = st;
+  const v = document.getElementById('camV'); v.srcObject = st; try { await v.play(); } catch (e) {}
+  const ready = () => { const b = document.getElementById('camShot'); if (b && v.videoWidth) { b.disabled = false; b.style.opacity = '1'; document.getElementById('camM').textContent = 'Point at the job and press 📸 Capture'; return true; } return false; };
+  if (!ready()) { v.addEventListener('loadedmetadata', ready, { once: true }); setTimeout(() => { if (camS === c && !ready()) { camClose(); camReply(c, { cam: 'fail', why: 'Camera picture did not come.' }); } }, 6000); }
+}
+/* R53 (29/12/2026): Save / Share, Print and Gallery / file upload for the installed app. Google's app frame cannot do these well
+   inside the home-screen app, so the MCS app sends the file here (or asks for a file) and this page does it after one tap. */
+function fxClose() { const o = document.getElementById('fxBox'); if (o) o.remove(); const p = document.getElementById('fxPrint'); if (p) p.remove(); if (frame) frame.style.display = ''; }
+function fxBox(html) { fxClose(); const o = document.createElement('div'); o.id = 'fxBox'; o.style.cssText = 'position:fixed;inset:0;z-index:30;background:rgba(15,23,42,.72);display:flex;align-items:flex-end;justify-content:center'; o.innerHTML = '<div style="width:100%;max-width:480px;background:#fff;border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));font:14px system-ui;color:#0f172a;display:flex;flex-direction:column;gap:10px">' + html + '</div>'; document.body.appendChild(o); return o; }
+const fxBtn = (id, txt, bg, fg) => '<button type="button" id="' + id + '" style="padding:14px;border:0;border-radius:14px;font:800 15px system-ui;background:' + bg + ';color:' + (fg || '#fff') + '">' + txt + '</button>';
+const fxEsc = t => String(t || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function fileSave(d) {
+  const blob = new Blob([d.buf], { type: d.mime || 'application/octet-stream' }), name = String(d.name || 'file').replace(/[\\/:*?"<>|]+/g, '_');
+  let canShare = false; try { canShare = !!(navigator.canShare && navigator.canShare({ files: [new File([blob], name, { type: blob.type })] })); } catch (e) {}
+  fxBox('<b style="font-size:15px">📄 ' + fxEsc(name) + '</b><span style="font-size:12px;color:#64748b">' + Math.max(1, Math.round(blob.size / 1024)) + ' KB</span>' + (canShare ? fxBtn('fxShare', '📤 Share (WhatsApp, mail…)', d.share ? '#16a34a' : '#334155') : '') + fxBtn('fxSave', '⬇ Save to phone', d.share && canShare ? '#334155' : '#2563eb') + fxBtn('fxX', 'Close', '#e2e8f0', '#0f172a'));
+  document.getElementById('fxX').onclick = fxClose;
+  document.getElementById('fxSave').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); fxClose(); };
+  const sh = document.getElementById('fxShare'); if (sh) sh.onclick = async () => { try { await navigator.share({ files: [new File([blob], name, { type: blob.type })], title: name }); fxClose(); } catch (e) { if (!e || e.name !== 'AbortError') alert('Share did not open. Use Save to phone.'); } };
+}
+function filePrint(d) {
+  fxClose();
+  const pages = Array.isArray(d.pages) ? d.pages.filter(p => /^data:image\/(jpeg|png);base64,/.test(String(p))) : [];
+  if (!pages.length) return;
+  const p = document.createElement('div'); p.id = 'fxPrint'; p.style.cssText = 'position:fixed;inset:0;z-index:30;overflow:auto;background:#475569';
+  p.innerHTML = '<style>@page{size:A4 ' + (d.land ? 'landscape' : 'portrait') + ';margin:5mm}@media print{body>*:not(#fxPrint){display:none !important}#fxPrint{position:static !important;overflow:visible !important;background:#fff !important}#fxBar{display:none !important}#fxPrint img{width:100% !important;margin:0 !important;box-shadow:none !important;page-break-after:always}}</style>'
+    + '<div id="fxBar" style="position:sticky;top:0;display:flex;gap:8px;padding:10px;background:#0f172a">' + fxBtn('fxGo', '🖨 Print', '#2563eb').replace('padding:14px', 'flex:1;padding:12px') + fxBtn('fxX', '✕ Close', '#334155').replace('padding:14px', 'flex:1;padding:12px') + '</div>'
+    + pages.map(src => '<img alt="" src="' + src + '" style="display:block;width:calc(100% - 16px);margin:8px auto;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.3)">').join('');
+  document.body.appendChild(p);
+  if (frame) frame.style.display = 'none';
+  document.getElementById('fxX').onclick = fxClose;
+  document.getElementById('fxGo').onclick = () => window.print();
+}
+function filePick(win, origin, d) {
+  const id = String(d.id || ''), reply = m => { try { win.postMessage(Object.assign({ mcsWrap: 1, id }, m.msg), origin, m.tr || []); } catch (e) {} };
+  fxBox('<b style="font-size:15px">📂 Choose ' + (d.multiple ? 'files' : 'a file') + '</b><span style="font-size:12px;color:#64748b">Gallery, camera photos, PDF or any document on the phone</span>' + fxBtn('fxPick', '📂 Open gallery / files', '#2563eb') + fxBtn('fxX', 'Cancel', '#e2e8f0', '#0f172a') + '<input type="file" id="fxIn" style="display:none">');
+  const inp = document.getElementById('fxIn'); if (d.accept) inp.accept = String(d.accept).slice(0, 300); inp.multiple = !!d.multiple;
+  document.getElementById('fxX').onclick = () => { fxClose(); reply({ msg: { pick: 'cancel' } }); };
+  document.getElementById('fxPick').onclick = () => inp.click();
+  inp.onchange = async () => { const fs = Array.from(inp.files || []).slice(0, 60); if (!fs.length) return; const out = [], tr = []; for (const f of fs) { const buf = await f.arrayBuffer(); out.push({ name: f.name, type: f.type, buf }); tr.push(buf); } fxClose(); reply({ msg: { pick: 'files', files: out }, tr }); };
+}
+let appWin = null, appOrigin = '';
+async function tell() { if (appWin) { const bio = (await canBio()) ? (saved() ? 'on' : 'off') : 'na'; appWin.postMessage({ mcsWrap: 1, bio, cam: 1, files: 1 }, appOrigin); } }
+window.addEventListener('message', e => {
+  if (!/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.googleusercontent\.com$/.test(e.origin) || !e.data || !e.data.mcs || !unlocked) return;
+  appWin = e.source; appOrigin = e.origin;
+  if (e.data.mcs === 'hello') tell();
+  if (e.data.mcs === 'bio-open') settings();
+  if (e.data.mcs === 'cam-open') camOpen(e.source, e.origin, String(e.data.id || ''));
+  if (e.data.mcs === 'file-save' && e.data.buf) fileSave(e.data);
+  if (e.data.mcs === 'print') filePrint(e.data);
+  if (e.data.mcs === 'file-pick') filePick(e.source, e.origin, e.data);
+});
+(async () => { if (saved() && await canBio()) lockScreen(); else openApp(); })();
+/* locked again when the app comes back after 5 minutes away */
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', async () => { if (document.hidden) { hiddenAt = Date.now(); if (camS) { const c = camS; camClose(); camReply(c, { cam: 'cancel' }); } return; } if (hiddenAt && Date.now() - hiddenAt > 300000 && saved() && await canBio()) { unlocked = false; lockScreen(); } });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
