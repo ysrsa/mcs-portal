@@ -60,7 +60,7 @@ function openApp() {
   const q = new URLSearchParams(location.search).get('mcs');   /* a QR code link (?mcs=ID) opens that MCS */
   frame = document.createElement('iframe');
   frame.src = EXEC + (q ? '?mcs=' + encodeURIComponent(q) : '');
-  frame.allow = 'camera; microphone; clipboard-write'; frame.title = 'SHRIJEE MCS Portal';
+  frame.allow = 'camera; microphone; clipboard-write; web-share'; frame.title = 'SHRIJEE MCS Portal';
   document.body.appendChild(frame);
 }
 function lockScreen() {
@@ -86,7 +86,7 @@ function camReply(c, m) { try { c.win.postMessage(Object.assign({ mcsWrap: 1, id
 async function camOpen(win, origin, id) {
   camClose();
   const c = camS = { win, origin, id, stream: null };
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { camS = null; camReply(c, { cam: 'fail', why: 'This phone browser has no camera access for the app.' }); return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { camS = null; camSheet(c, 'This phone browser has no camera access for the app.'); return; }
   const o = document.createElement('div'); o.id = 'camBox';
   o.style.cssText = 'position:fixed;inset:0;z-index:20;background:#000;display:flex;flex-direction:column';
   o.innerHTML = '<video id="camV" playsinline autoplay muted style="flex:1 1 auto;width:100%;min-height:0;object-fit:contain;background:#000"></video>'
@@ -97,7 +97,7 @@ async function camOpen(win, origin, id) {
     + '<button type="button" id="camP" style="flex:1;padding:12px 6px;border:0;border-radius:12px;background:#334155;color:#fff;font:800 11px system-ui">Phone camera</button></div>';
   document.body.appendChild(o);
   document.getElementById('camX').onclick = () => { camClose(); camReply(c, { cam: 'cancel' }); };
-  document.getElementById('camP').onclick = () => { camClose(); camReply(c, { cam: 'phone' }); };
+  document.getElementById('camP').onclick = () => { camClose(); camSheet(c, ''); };
   document.getElementById('camShot').onclick = () => {
     const v = document.getElementById('camV'); if (camS !== c || !v || !v.videoWidth) return;
     const k = Math.min(1, 1920 / Math.max(v.videoWidth, v.videoHeight)), cv = document.createElement('canvas');
@@ -108,26 +108,45 @@ async function camOpen(win, origin, id) {
   };
   let st;
   try { st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }); }
-  catch (e) { if (camS !== c) return; camClose(); camReply(c, { cam: 'fail', why: (e && e.name) === 'NotAllowedError' ? 'Camera is not allowed for the installed app (phone Settings > Apps > Chrome / site settings).' : 'Camera did not start.' }); return; }
+  catch (e) { if (camS !== c) return; camClose(); camSheet(c, (e && e.name) === 'NotAllowedError' ? 'The camera is not allowed for this app.' : (e && e.name) === 'NotReadableError' ? 'The camera is busy in another app.' : 'The camera did not start.'); return; }
   if (camS !== c) { try { st.getTracks().forEach(t => t.stop()); } catch (e) {} return; }
   c.stream = st;
   const v = document.getElementById('camV'); v.srcObject = st; try { await v.play(); } catch (e) {}
   const ready = () => { const b = document.getElementById('camShot'); if (b && v.videoWidth) { b.disabled = false; b.style.opacity = '1'; document.getElementById('camM').textContent = 'Point at the job and press 📸 Capture'; return true; } return false; };
-  if (!ready()) { v.addEventListener('loadedmetadata', ready, { once: true }); setTimeout(() => { if (camS === c && !ready()) { camClose(); camReply(c, { cam: 'fail', why: 'Camera picture did not come.' }); } }, 6000); }
+  if (!ready()) { v.addEventListener('loadedmetadata', ready, { once: true }); setTimeout(() => { if (camS === c && !ready()) { camClose(); camSheet(c, 'The camera picture did not come.'); } }, 6000); }
 }
 /* R53 (29/12/2026): Save / Share, Print and Gallery / file upload for the installed app. Google's app frame cannot do these well
    inside the home-screen app, so the MCS app sends the file here (or asks for a file) and this page does it after one tap. */
+/* R54 (30/12/2026): a file is shared as the file only; browsers that cannot attach a file are told to use Chrome; camera and gallery open from real buttons, with help for the permission. */
+const WEAK = /VivoBrowser|HeyTapBrowser|OppoBrowser|MiuiBrowser|HuaweiBrowser|UCBrowser|Quark|PhoenixBrowser|; wv\)|Version\/[\d.]+ Chrome\//i.test(navigator.userAgent);
+const CHROME_LINK = 'intent://' + location.host + location.pathname + '#Intent;scheme=https;package=com.android.chrome;end';
+const fxIn = (id, txt, bg, attrs) => '<div style="position:relative;padding:14px;border-radius:14px;font:800 15px system-ui;text-align:center;overflow:hidden;color:#fff;background:' + bg + '">' + txt + '<input type="file" id="' + id + '" ' + attrs + ' style="position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:60px;cursor:pointer"></div>';
+const chromeHelp = t => '<div style="border:1px solid #fcd34d;background:#fffbeb;color:#78350f;border-radius:12px;padding:10px;font-size:12.5px;line-height:1.45"><b>' + t + '</b> Use Google Chrome for this app.<a href="' + CHROME_LINK + '" style="display:block;margin-top:8px;padding:12px;border-radius:12px;background:#2563eb;color:#fff;font-weight:800;text-align:center;text-decoration:none">🌐 Open the app in Chrome</a><span style="display:block;margin-top:6px">Then in Chrome: ⋮ › Add to Home screen › Install, and use that icon.</span></div>';
+async function photoData(f) {   /* phone photo -> JPEG not larger than 1920 */
+  const url = URL.createObjectURL(f);
+  try { const im = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; }); const k = Math.min(1, 1920 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.88); }
+  finally { URL.revokeObjectURL(url); }
+}
+function camSheet(c, why) {   /* the camera did not start, or he wants the phone's own camera */
+  const deny = /not allowed/i.test(why || '');
+  fxBox('<b style="font-size:15px">📷 Add photo</b>' + (why ? '<span style="font-size:12.5px;font-weight:700;color:#b45309">' + fxEsc(why) + '</span>' : '') + fxIn('fxCam', '📷 Open phone camera', '#2563eb', 'accept="image/*" capture="environment"') + fxIn('fxGal', '🖼 Open gallery', '#047857', 'accept="image/*"') + (why ? fxBtn('fxTry', '↻ Try the app camera again', '#334155') : '')
+    + (deny ? '<span style="font-size:12px;color:#475569;line-height:1.45">To allow the camera: long-press the MCS icon › App info › Permissions › Camera › Allow. In Chrome: ⋮ › Settings › Site settings › Camera › ' + location.host + ' › Allow.</span>' : '') + (why && WEAK ? chromeHelp('This browser may not give the camera to the app.') : '') + fxBtn('fxX', 'Cancel', '#e2e8f0', '#0f172a'));
+  document.getElementById('fxX').onclick = () => { fxClose(); camReply(c, { cam: 'cancel' }); };
+  const t = document.getElementById('fxTry'); if (t) t.onclick = () => { fxClose(); camOpen(c.win, c.origin, c.id); };
+  ['fxCam', 'fxGal'].forEach(i => { const inp = document.getElementById(i); inp.onchange = async () => { const f = inp.files && inp.files[0]; if (!f) return; try { const data = await photoData(f); fxClose(); camReply(c, { cam: 'photo', data }); } catch (e) { alert('This photo could not be read. Please take it again.'); } }; });
+}
 function fxClose() { const o = document.getElementById('fxBox'); if (o) o.remove(); const p = document.getElementById('fxPrint'); if (p) p.remove(); if (frame) frame.style.display = ''; }
 function fxBox(html) { fxClose(); const o = document.createElement('div'); o.id = 'fxBox'; o.style.cssText = 'position:fixed;inset:0;z-index:30;background:rgba(15,23,42,.72);display:flex;align-items:flex-end;justify-content:center'; o.innerHTML = '<div style="width:100%;max-width:480px;background:#fff;border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));font:14px system-ui;color:#0f172a;display:flex;flex-direction:column;gap:10px">' + html + '</div>'; document.body.appendChild(o); return o; }
 const fxBtn = (id, txt, bg, fg) => '<button type="button" id="' + id + '" style="padding:14px;border:0;border-radius:14px;font:800 15px system-ui;background:' + bg + ';color:' + (fg || '#fff') + '">' + txt + '</button>';
 const fxEsc = t => String(t || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function fileSave(d) {
+  if (!d.buf || !d.buf.byteLength) { alert('The file came out empty, so nothing was shared. Please try again.'); return; }
   const blob = new Blob([d.buf], { type: d.mime || 'application/octet-stream' }), name = String(d.name || 'file').replace(/[\\/:*?"<>|]+/g, '_');
-  let canShare = false; try { canShare = !!(navigator.canShare && navigator.canShare({ files: [new File([blob], name, { type: blob.type })] })); } catch (e) {}
-  fxBox('<b style="font-size:15px">📄 ' + fxEsc(name) + '</b><span style="font-size:12px;color:#64748b">' + Math.max(1, Math.round(blob.size / 1024)) + ' KB</span>' + (canShare ? fxBtn('fxShare', '📤 Share (WhatsApp, mail…)', d.share ? '#16a34a' : '#334155') : '') + fxBtn('fxSave', '⬇ Save to phone', d.share && canShare ? '#334155' : '#2563eb') + fxBtn('fxX', 'Close', '#e2e8f0', '#0f172a'));
+  let canShare = false; try { canShare = !WEAK && !!(navigator.canShare && navigator.canShare({ files: [new File([blob], name, { type: blob.type })] })); } catch (e) {}
+  fxBox('<b style="font-size:15px">📄 ' + fxEsc(name) + '</b><span style="font-size:12px;color:#64748b">' + Math.max(1, Math.round(blob.size / 1024)) + ' KB</span>' + (canShare ? fxBtn('fxShare', '📤 Share (WhatsApp, mail…)', d.share ? '#16a34a' : '#334155') : '') + fxBtn('fxSave', '⬇ Save to phone', d.share && canShare ? '#334155' : '#2563eb') + (!canShare && d.share ? '<span style="font-size:12.5px;line-height:1.5;border:1px solid #e2e8f0;border-radius:12px;padding:10px"><b>To send it on WhatsApp</b><br>1. Tap Save to phone.<br>2. Open the chat in WhatsApp, tap 📎 › Document.<br>3. Pick this file and send.</span>' : '') + (WEAK && d.share ? chromeHelp('This browser cannot attach a file to WhatsApp.') : '') + fxBtn('fxX', 'Close', '#e2e8f0', '#0f172a'));
   document.getElementById('fxX').onclick = fxClose;
   document.getElementById('fxSave').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); fxClose(); };
-  const sh = document.getElementById('fxShare'); if (sh) sh.onclick = async () => { try { await navigator.share({ files: [new File([blob], name, { type: blob.type })], title: name }); fxClose(); } catch (e) { if (!e || e.name !== 'AbortError') alert('Share did not open. Use Save to phone.'); } };
+  const sh = document.getElementById('fxShare'); if (sh) sh.onclick = async () => { try { await navigator.share({ files: [new File([blob], name, { type: blob.type })] }); /* the file only: a title beside it can reach WhatsApp as an empty message */ fxClose(); } catch (e) { if (!e || e.name !== 'AbortError') alert('Share did not open. Use Save to phone.'); } };
 }
 function filePrint(d) {
   fxClose();
@@ -144,14 +163,15 @@ function filePrint(d) {
 }
 function filePick(win, origin, d) {
   const id = String(d.id || ''), reply = m => { try { win.postMessage(Object.assign({ mcsWrap: 1, id }, m.msg), origin, m.tr || []); } catch (e) {} };
-  fxBox('<b style="font-size:15px">📂 Choose ' + (d.multiple ? 'files' : 'a file') + '</b><span style="font-size:12px;color:#64748b">Gallery, camera photos, PDF or any document on the phone</span>' + fxBtn('fxPick', '📂 Open gallery / files', '#2563eb') + fxBtn('fxX', 'Cancel', '#e2e8f0', '#0f172a') + '<input type="file" id="fxIn" style="display:none">');
-  const inp = document.getElementById('fxIn'); if (d.accept) inp.accept = String(d.accept).slice(0, 300); inp.multiple = !!d.multiple;
+  const img = /^image\//.test(String(d.accept || ''));
+  fxBox('<b style="font-size:15px">' + (img ? '🖼 Choose photo' + (d.multiple ? 's' : '') : '📂 Choose ' + (d.multiple ? 'files' : 'a file')) + '</b>' + fxIn('fxPk', img ? '🖼 Open gallery' : '📂 Open files', '#2563eb', '') + fxBtn('fxX', 'Cancel', '#e2e8f0', '#0f172a'));
+  const inp = document.getElementById('fxPk'); if (d.accept) inp.accept = String(d.accept).slice(0, 300); inp.multiple = !!d.multiple;
   document.getElementById('fxX').onclick = () => { fxClose(); reply({ msg: { pick: 'cancel' } }); };
-  document.getElementById('fxPick').onclick = () => inp.click();
+  try { if (navigator.userActivation && navigator.userActivation.isActive) inp.click(); } catch (e) {}   /* his tap in the app is still fresh: the gallery opens at once; the button stays as a second way */
   inp.onchange = async () => { const fs = Array.from(inp.files || []).slice(0, 60); if (!fs.length) return; const out = [], tr = []; for (const f of fs) { const buf = await f.arrayBuffer(); out.push({ name: f.name, type: f.type, buf }); tr.push(buf); } fxClose(); reply({ msg: { pick: 'files', files: out }, tr }); };
 }
 let appWin = null, appOrigin = '';
-async function tell() { if (appWin) { const bio = (await canBio()) ? (saved() ? 'on' : 'off') : 'na'; appWin.postMessage({ mcsWrap: 1, bio, cam: 1, files: 1 }, appOrigin); } }
+async function tell() { if (appWin) { const bio = (await canBio()) ? (saved() ? 'on' : 'off') : 'na'; appWin.postMessage({ mcsWrap: 1, bio, cam: 1, files: 1, v: 2 }, appOrigin); } }
 window.addEventListener('message', e => {
   if (!/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.googleusercontent\.com$/.test(e.origin) || !e.data || !e.data.mcs || !unlocked) return;
   appWin = e.source; appOrigin = e.origin;
