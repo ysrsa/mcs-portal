@@ -54,11 +54,49 @@ async function check() {
 }
 function screen(html) { lockBox.innerHTML = '<img src="icon-192.png" alt="">' + html + '<p id="msg"></p>'; lockBox.style.display = 'flex'; }
 function say(t) { const m = document.getElementById('msg'); if (m) m.textContent = t || ''; }
+/* R56 (30/12/2026): with several Google accounts in the browser, Google shows "Sorry, unable to open the file" instead of the app.
+   Then the app is opened apart from those accounts (a "credentialless" frame, Chrome 110 and later), only after his tap, and this phone remembers it.
+   Such a frame forgets everything when it is closed, so this page keeps the app's login, drafts and unsent messages and gives them back only to the app frame itself. */
+const MODE_KEY = 'mcs_open_way', KEPT = 'mcs_kept:', KEPT_BY = 'mcs_kept_by', ALT_OK = 'credentialless' in HTMLIFrameElement.prototype;
+const ls = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, del: k => { try { localStorage.removeItem(k); } catch (e) {} } };
+let alt = ALT_OK && ls.get(MODE_KEY) === 'alt', heard = false, barT = 0;
+const ours = w => { try { if (window.top !== window || !frame) return false; for (let i = 0; w && i < 6; i++) { if (w === frame.contentWindow) return true; if (w === w.parent) return false; w = w.parent; } } catch (e) {} return false; };
+function keptKeys() { const a = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith(KEPT)) a.push(k); } return a; }
+function keep(set, all) {
+  try {
+    if (all) keptKeys().forEach(k => { if (!(k.slice(KEPT.length) in set)) localStorage.removeItem(k); });
+    Object.keys(set).sort((a, b) => String(set[a] || '').length - String(set[b] || '').length).forEach(k => {
+      if (!/^mcs_.{1,160}$/.test(k)) return; const v = set[k];
+      if (v === null) { localStorage.removeItem(KEPT + k); return; }
+      try { localStorage.setItem(KEPT + k, String(v)); }
+      catch (e) { /* phone storage full: the lists that come again from the server make room */ ['mcs_unified_records_v7', 'mcs_profile_photos_v1'].forEach(x => localStorage.removeItem(KEPT + x)); try { localStorage.setItem(KEPT + k, String(v)); } catch (e2) { localStorage.removeItem(KEPT + k); } }
+    });
+    localStorage.setItem(KEPT_BY, alt ? 'alt' : 'usual');
+  } catch (e) {}
+}
+function bootAnswer(win, origin) {
+  let store = null; try { const by = ls.get(KEPT_BY); if (by && (alt || by === 'alt')) { store = {}; keptKeys().forEach(k => { store[k.slice(KEPT.length)] = localStorage.getItem(k); }); } } catch (e) {}
+  win.postMessage({ mcsWrap: 1, boot: 1, store }, origin);
+}
+function barOff() { clearTimeout(barT); const b = document.getElementById('wayBar'); if (b) b.remove(); }
+function barSoon(ms) { clearTimeout(barT); barT = setTimeout(() => { if (heard) return; if (navigator.onLine === false || !unlocked || document.hidden) { barSoon(3000); return; } barShow(); }, ms); }
+function barShow() {
+  barOff(); const b = document.createElement('div'); b.id = 'wayBar';
+  b.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:8;background:#fff;border-radius:18px 18px 0 0;box-shadow:0 -6px 24px rgba(0,0,0,.35);padding:14px 16px calc(14px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:9px;color:#0f172a;font:14px system-ui';
+  const can = ALT_OK || alt;
+  b.innerHTML = '<b style="font-size:15px">Did the MCS app not open?</b><span style="font-size:12.5px;color:#475569;line-height:1.45">This can happen when more than one Google account is signed in on this phone. ' + (alt ? 'You can go back to the usual way.' : can ? 'Open it without those accounts. You may have to log in to MCS once.' : 'Open it in the newest Google Chrome.') + '</span>'
+    + (can ? fxBtn('wayGo', alt ? '↻ Open the usual way' : '✅ Open the MCS app', '#2563eb') : '<a href="' + CHROME_LINK + '" style="padding:14px;border-radius:14px;background:#2563eb;color:#fff;font-weight:800;text-align:center;text-decoration:none">🌐 Open in Chrome</a>') + fxBtn('wayX', 'Wait, it is still loading', '#e2e8f0', '#0f172a');
+  document.body.appendChild(b);
+  document.getElementById('wayX').onclick = () => { barOff(); barSoon(20000); };
+  const g = document.getElementById('wayGo'); if (g) g.onclick = () => { alt = !alt; try { if (alt) localStorage.setItem(MODE_KEY, 'alt'); else localStorage.removeItem(MODE_KEY); } catch (e) {} barOff(); if (frame) frame.remove(); frame = null; appWin = null; openApp(); };
+}
 function openApp() {
   lockBox.style.display = 'none'; unlocked = true;
   if (frame) return;
   const q = new URLSearchParams(location.search).get('mcs');   /* a QR code link (?mcs=ID) opens that MCS */
   frame = document.createElement('iframe');
+  if (alt) frame.credentialless = true;
+  heard = false; frame.onload = () => { if (!heard) barSoon(6000); }; barSoon(30000);
   frame.src = EXEC + (q ? '?mcs=' + encodeURIComponent(q) : '');
   frame.allow = 'camera; microphone; clipboard-write; web-share'; frame.title = 'SHRIJEE MCS Portal';
   document.body.appendChild(frame);
@@ -180,8 +218,13 @@ function filePick(win, origin, d) {
   inp.onchange = async () => { const fs = Array.from(inp.files || []).slice(0, 60); if (!fs.length) return; const out = [], tr = []; for (const f of fs) { const buf = await f.arrayBuffer(); out.push({ name: f.name, type: f.type, buf }); tr.push(buf); } fxClose(); reply({ msg: { pick: 'files', files: out }, tr }); };
 }
 let appWin = null, appOrigin = '';
-async function tell() { if (appWin) { const bio = (await canBio()) ? (saved() ? 'on' : 'off') : 'na'; appWin.postMessage({ mcsWrap: 1, bio, cam: 1, files: 1, v: 3 }, appOrigin); } }
+async function tell() { if (appWin) { const bio = (await canBio()) ? (saved() ? 'on' : 'off') : 'na'; appWin.postMessage({ mcsWrap: 1, bio, cam: 1, files: 1, v: 4 }, appOrigin); } }
 window.addEventListener('message', e => {
+  if (/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.googleusercontent\.com$/.test(e.origin) && e.data && e.data.mcs && ours(e.source)) {
+    if (!heard) { heard = true; barOff(); }
+    if (e.data.mcs === 'boot') { bootAnswer(e.source, e.origin); return; }
+    if (e.data.mcs === 'store') { if (e.data.set && typeof e.data.set === 'object') keep(e.data.set, !!e.data.all); return; }
+  }
   if (!/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.googleusercontent\.com$/.test(e.origin) || !e.data || !e.data.mcs || !unlocked) return;
   appWin = e.source; appOrigin = e.origin;
   if (e.data.mcs === 'hello') tell();
