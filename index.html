@@ -139,13 +139,22 @@ function fxClose() { const o = document.getElementById('fxBox'); if (o) o.remove
 function fxBox(html) { fxClose(); const o = document.createElement('div'); o.id = 'fxBox'; o.style.cssText = 'position:fixed;inset:0;z-index:30;background:rgba(15,23,42,.72);display:flex;align-items:flex-end;justify-content:center'; o.innerHTML = '<div style="width:100%;max-width:480px;background:#fff;border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));font:14px system-ui;color:#0f172a;display:flex;flex-direction:column;gap:10px">' + html + '</div>'; document.body.appendChild(o); return o; }
 const fxBtn = (id, txt, bg, fg) => '<button type="button" id="' + id + '" style="padding:14px;border:0;border-radius:14px;font:800 15px system-ui;background:' + bg + ';color:' + (fg || '#fff') + '">' + txt + '</button>';
 const fxEsc = t => String(t || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-function fileSave(d) {
+/* R55 (30/12/2026): the app shows the file itself, with its own Download and Share buttons (now: 1): share or save at once, no second box. */
+async function fileNow(d, blob, name, canShare) {
+  if (!d.share) { fileDown(blob, name); try { appWin.postMessage({ mcsWrap: 1, saved: 1 }, appOrigin); } catch (e) {} return true; }
+  if (!canShare) return false;
+  try { await navigator.share({ files: [new File([blob], name, { type: blob.type })] }); return true; }
+  catch (e) { return !!(e && e.name === 'AbortError'); }   /* anything else: the box with the buttons opens */
+}
+function fileDown(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+async function fileSave(d) {
   if (!d.buf || !d.buf.byteLength) { alert('The file came out empty, so nothing was shared. Please try again.'); return; }
   const blob = new Blob([d.buf], { type: d.mime || 'application/octet-stream' }), name = String(d.name || 'file').replace(/[\\/:*?"<>|]+/g, '_');
   let canShare = false; try { canShare = !WEAK && !!(navigator.canShare && navigator.canShare({ files: [new File([blob], name, { type: blob.type })] })); } catch (e) {}
+  if (d.now && await fileNow(d, blob, name, canShare)) return;
   fxBox('<b style="font-size:15px">📄 ' + fxEsc(name) + '</b><span style="font-size:12px;color:#64748b">' + Math.max(1, Math.round(blob.size / 1024)) + ' KB</span>' + (canShare ? fxBtn('fxShare', '📤 Share (WhatsApp, mail…)', d.share ? '#16a34a' : '#334155') : '') + fxBtn('fxSave', '⬇ Save to phone', d.share && canShare ? '#334155' : '#2563eb') + (!canShare && d.share ? '<span style="font-size:12.5px;line-height:1.5;border:1px solid #e2e8f0;border-radius:12px;padding:10px"><b>To send it on WhatsApp</b><br>1. Tap Save to phone.<br>2. Open the chat in WhatsApp, tap 📎 › Document.<br>3. Pick this file and send.</span>' : '') + (WEAK && d.share ? chromeHelp('This browser cannot attach a file to WhatsApp.') : '') + fxBtn('fxX', 'Close', '#e2e8f0', '#0f172a'));
   document.getElementById('fxX').onclick = fxClose;
-  document.getElementById('fxSave').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); fxClose(); };
+  document.getElementById('fxSave').onclick = () => { fileDown(blob, name); fxClose(); };
   const sh = document.getElementById('fxShare'); if (sh) sh.onclick = async () => { try { await navigator.share({ files: [new File([blob], name, { type: blob.type })] }); /* the file only: a title beside it can reach WhatsApp as an empty message */ fxClose(); } catch (e) { if (!e || e.name !== 'AbortError') alert('Share did not open. Use Save to phone.'); } };
 }
 function filePrint(d) {
@@ -171,7 +180,7 @@ function filePick(win, origin, d) {
   inp.onchange = async () => { const fs = Array.from(inp.files || []).slice(0, 60); if (!fs.length) return; const out = [], tr = []; for (const f of fs) { const buf = await f.arrayBuffer(); out.push({ name: f.name, type: f.type, buf }); tr.push(buf); } fxClose(); reply({ msg: { pick: 'files', files: out }, tr }); };
 }
 let appWin = null, appOrigin = '';
-async function tell() { if (appWin) { const bio = (await canBio()) ? (saved() ? 'on' : 'off') : 'na'; appWin.postMessage({ mcsWrap: 1, bio, cam: 1, files: 1, v: 2 }, appOrigin); } }
+async function tell() { if (appWin) { const bio = (await canBio()) ? (saved() ? 'on' : 'off') : 'na'; appWin.postMessage({ mcsWrap: 1, bio, cam: 1, files: 1, v: 3 }, appOrigin); } }
 window.addEventListener('message', e => {
   if (!/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.googleusercontent\.com$/.test(e.origin) || !e.data || !e.data.mcs || !unlocked) return;
   appWin = e.source; appOrigin = e.origin;
