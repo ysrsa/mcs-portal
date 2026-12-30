@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <style>
-html,body{margin:0;padding:0;height:100%;background:#0f172a;overflow:hidden;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+html,body{margin:0;padding:0;height:100%;background:#eef7fc;overflow:hidden;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
 iframe{position:fixed;inset:0;width:100%;height:100%;border:0}
 #lock{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#0f172a;color:#fff;padding:24px;text-align:center;z-index:9}
 #lock img{width:84px;height:84px;border-radius:20px}
@@ -19,9 +19,21 @@ iframe{position:fixed;inset:0;width:100%;height:100%;border:0}
 #lock button{width:100%;max-width:300px;padding:14px;border:0;border-radius:14px;font-size:15px;font-weight:700;cursor:pointer}
 .b1{background:#2563eb;color:#fff}.b2{background:#fff;color:#0f172a}.b3{background:transparent;color:#cbd5e1;border:1px solid #475569 !important}
 #msg{min-height:18px;color:#fca5a5 !important}
+#sp58{position:fixed;inset:0;z-index:7;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(120% 80% at 50% 20%,#ffffff 0%,#eef7fc 45%,#cfe8f5 100%);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#0f3d63;transition:opacity .35s,transform .35s}
+#sp58.go{opacity:0;transform:scale(1.04);pointer-events:none}
+#sp58 .lg{position:relative;width:196px;height:196px;display:flex;align-items:center;justify-content:center}
+#sp58 .lg:before{content:"";position:absolute;inset:0;border-radius:50%;border:4px solid rgba(69,158,197,.18);border-top-color:#459ec5;animation:sp58r 1.1s linear infinite}
+#sp58 .lg img{width:132px;animation:sp58p .7s cubic-bezier(.2,1.3,.4,1) both}
+#sp58 .w{margin:26px 0 0;font-size:15px;font-weight:600;color:#4b7c98;letter-spacing:.02em;animation:sp58u .5s .15s both}
+#sp58 .n{margin:2px 0 0;font-size:32px;font-weight:800;line-height:1.15;text-align:center;padding:0 20px;animation:sp58u .5s .28s both}
+#sp58 .c{position:absolute;bottom:calc(26px + env(safe-area-inset-bottom));font-size:11px;font-weight:700;color:#5f8ba3;letter-spacing:.06em}
+@keyframes sp58r{to{transform:rotate(360deg)}}@keyframes sp58p{from{opacity:0;transform:scale(.55)}to{opacity:1;transform:none}}@keyframes sp58u{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){#sp58 *,#sp58 .lg:before{animation-duration:.01s;animation-iteration-count:1}}
 </style>
 </head>
 <body>
+<!-- R58 (30/12/2026): Welcome screen with the Shrijee logo and the name of the person logged in on this phone, in place of the black screen. The name stays on this phone. -->
+<div id="sp58" role="status" aria-label="Opening MCS Portal"><div class="lg"><img alt="Shrijee" src="data:image/png;base64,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"></div><p class="w">Welcome</p><p class="n" id="sp58n"></p><p class="c">SHRIJEE MCS PORTAL</p></div>
 <div id="lock"></div>
 <script>
 /* R39-1 (25/12/2026): fingerprint / face lock for the installed MCS app.
@@ -30,6 +42,11 @@ iframe{position:fixed;inset:0;width:100%;height:100%;border:0}
 const EXEC = 'https://script.google.com/macros/s/AKfycbyQ2AldjIpW7ExGONtg4q3cP_iMFlE_rRK_AsHSnmNtNKh6eXA28DekPzGLyAnYbd6Jsw/exec';
 const KEY = 'mcs_bio_lock_v1';
 const lockBox = document.getElementById('lock');
+const sp58 = document.getElementById('sp58'); let spAt = Date.now(), spT = 0;
+function spName() { try { const o = JSON.parse(localStorage.getItem('mcs_kept:mcs_session_v8') || 'null'), n = String((o && o.name) || '').trim().split(/\s+/); return n[0] ? (n[0].length < 2 && n[1] ? n.slice(0, 3).join(' ') : n[0]) : ''; } catch (e) { return ''; } }
+function spOn() { clearTimeout(spT); document.getElementById('sp58n').textContent = spName(); sp58.style.display = 'flex'; sp58.classList.remove('go'); spAt = Date.now(); spT = setTimeout(spOff, 40000); }
+function spOff() { clearTimeout(spT); setTimeout(() => { sp58.classList.add('go'); setTimeout(() => { if (sp58.classList.contains('go')) sp58.style.display = 'none'; }, 400); }, Math.max(0, 1300 - (Date.now() - spAt))); }
+spOn();
 let frame = null, unlocked = false;
 const saved = () => { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } };
 const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
@@ -81,6 +98,7 @@ function bootAnswer(win, origin) {
 function barOff() { clearTimeout(barT); const b = document.getElementById('wayBar'); if (b) b.remove(); }
 function barSoon(ms) { clearTimeout(barT); barT = setTimeout(() => { if (heard) return; if (navigator.onLine === false || !unlocked || document.hidden) { barSoon(3000); return; } barShow(); }, ms); }
 function barShow() {
+  spOff();
   barOff(); const b = document.createElement('div'); b.id = 'wayBar';
   b.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:8;background:#fff;border-radius:18px 18px 0 0;box-shadow:0 -6px 24px rgba(0,0,0,.35);padding:14px 16px calc(14px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:9px;color:#0f172a;font:14px system-ui';
   const can = ALT_OK || alt;
@@ -94,7 +112,7 @@ function openApp() {
   lockBox.style.display = 'none'; unlocked = true;
   if (frame) return;
   const q = new URLSearchParams(location.search).get('mcs');   /* a QR code link (?mcs=ID) opens that MCS */
-  frame = document.createElement('iframe');
+  frame = document.createElement('iframe'); spOn();
   if (alt) frame.credentialless = true;
   heard = false; frame.onload = () => { if (!heard) barSoon(6000); }; barSoon(30000);
   frame.src = EXEC + (q ? '?mcs=' + encodeURIComponent(q) : '');
@@ -218,10 +236,11 @@ function filePick(win, origin, d) {
   inp.onchange = async () => { const fs = Array.from(inp.files || []).slice(0, 60); if (!fs.length) return; const out = [], tr = []; for (const f of fs) { const buf = await f.arrayBuffer(); out.push({ name: f.name, type: f.type, buf }); tr.push(buf); } fxClose(); reply({ msg: { pick: 'files', files: out }, tr }); };
 }
 let appWin = null, appOrigin = '';
-async function tell() { if (appWin) { const bio = (await canBio()) ? (saved() ? 'on' : 'off') : 'na'; appWin.postMessage({ mcsWrap: 1, bio, cam: 1, files: 1, v: 4 }, appOrigin); } }
+async function tell() { if (appWin) { const bio = (await canBio()) ? (saved() ? 'on' : 'off') : 'na'; appWin.postMessage({ mcsWrap: 1, bio, cam: 1, files: 1, v: 5 }, appOrigin); } }
 window.addEventListener('message', e => {
   if (/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.googleusercontent\.com$/.test(e.origin) && e.data && e.data.mcs && ours(e.source)) {
-    if (!heard) { heard = true; barOff(); }
+    if (!heard) { heard = true; barOff(); clearTimeout(spT); spT = setTimeout(spOff, 9000); }
+    if (e.data.mcs === 'ready') { if (e.data.name && !spName()) document.getElementById('sp58n').textContent = String(e.data.name).slice(0, 40); spOff(); }
     if (e.data.mcs === 'boot') { bootAnswer(e.source, e.origin); return; }
     if (e.data.mcs === 'store') { if (e.data.set && typeof e.data.set === 'object') keep(e.data.set, !!e.data.all); return; }
   }
